@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: codecivil
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d codecivil"]
+      interval: 5s
+      retries: 10
+
+  ingest:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # libpq takes the host, user and password from the PG* variables, so the
+      # generated password never has to be URL-encoded.
+      DATABASE_URL: postgresql://
+      PGHOST: postgres
+      PGDATABASE: codecivil
+      PGUSER: ${SERVICE_USER_POSTGRES}
+      PGPASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      - ingest-data:/data
+    mem_limit: 1g
+
+volumes:
+  pgdata:
+  ingest-data:

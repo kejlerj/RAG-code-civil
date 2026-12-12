@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: codecivil
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: codecivil_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U codecivil"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://codecivil:ci-throwaway@localhost:5432/codecivil_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - run: uv sync --locked
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Types
+        run: uv run mypy
+      - name: Tests
+        run: uv run pytest -v
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the server image
+        run: docker build --tag codecivil-rag .
+      - name: Check the schedule
+        run: docker run --rm codecivil-rag supercronic -test /app/deploy/crontab
+      - name: Check the CLI
+        run: docker run --rm codecivil-rag codecivil --help
