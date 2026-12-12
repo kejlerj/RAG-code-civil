@@ -1,0 +1,2 @@
+CRON_TZ=Europe/Paris
+0 4 * * 1 codecivil ingest
