@@ -33,3 +33,19 @@ def test_ingest_skips_after_a_recent_success(
     finish_run(conn, start_run(conn, "dump-a"), LoadReport())
 
     assert cli.main(["ingest", "--skip-if-recent", "7"]) == 0
+
+
+@pytest.mark.db
+def test_load_indexes_then_search_finds_the_article(
+    conn: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    fixtures = Path(__file__).parent / "fixtures" / "legi"
+
+    assert cli.main(["load", "--dir", str(fixtures)]) == 0
+    assert "2 articles indexed into 2 chunks" in capsys.readouterr().out
+
+    assert cli.main(["search", "réparer le dommage causé à autrui", "-k", "1"]) == 0
+    assert capsys.readouterr().out.startswith("1. article 1240")

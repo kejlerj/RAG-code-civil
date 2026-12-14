@@ -8,6 +8,7 @@ import psycopg
 
 from codecivil_rag.config import Settings, get_settings
 from codecivil_rag.db import migrate
+from codecivil_rag.indexing import refresh_chunks
 from codecivil_rag.ingestion.download import download_latest_dump, extract_articles
 from codecivil_rag.ingestion.load import (
     UnsafeDeletionError,
@@ -18,6 +19,7 @@ from codecivil_rag.ingestion.load import (
     start_run,
 )
 from codecivil_rag.ingestion.parse_legi import ParseFailure, iter_articles
+from codecivil_rag.retrieval import search
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
         help="do nothing if a run succeeded less than DAYS days ago",
     )
     commands.add_parser("report", help="database statistics")
+    search_command = commands.add_parser("search", help="find the articles matching a question")
+    search_command.add_argument("question")
+    search_command.add_argument("-k", type=int, default=5, help="number of articles to show")
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -56,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "report":
             _report(conn)
+            return 0
+        if args.command == "search":
+            _search(conn, args.question, args.k)
             return 0
         if args.command == "ingest":
             if args.skip_if_recent is not None and _recent(conn, args.skip_if_recent):
@@ -96,6 +104,7 @@ def _load(
         articles = list(iter_articles(directory, failures=failures))
         # Files that failed to parse would look like deleted articles: never delete then.
         report = load_articles(conn, articles, delete_missing=full and not failures)
+        index_report = refresh_chunks(conn)
     except Exception as exc:
         fail_run(conn, run_id, str(exc))
         if isinstance(exc, UnsafeDeletionError):
@@ -105,6 +114,7 @@ def _load(
 
     finish_run(conn, run_id, report)
     print(f"load finished: {report}")
+    print(f"index refreshed: {index_report}")
     if not failures:
         return 0
     message = f"{len(failures)} files could not be parsed, deletions skipped"
@@ -113,6 +123,18 @@ def _load(
     for failure in failures[:20]:
         print(f"  {failure.path}: {failure.message}", file=sys.stderr)
     return 1
+
+
+def _search(conn: psycopg.Connection, question: str, k: int) -> None:
+    hits = search(conn, question, limit=k)
+    if not hits:
+        print("no matching article")
+    for rank, hit in enumerate(hits, start=1):
+        header, _, body = hit.content.partition("\n")
+        body = body.replace("\n", " ")
+        print(f"{rank}. article {hit.num}  (score {hit.score:.3f})")
+        print(f"   {header.removeprefix(f'Code civil, article {hit.num}. ')}")
+        print(f"   {body[:200]}{'…' if len(body) > 200 else ''}")
 
 
 def _report(conn: psycopg.Connection) -> None:
@@ -133,6 +155,9 @@ def _report(conn: psycopg.Connection) -> None:
     ).fetchone()
     print(f"in-force articles without hierarchy: {no_hierarchy[0] if no_hierarchy else 0}")
     print(f"in-force articles without text: {no_text[0] if no_text else 0}")
+    chunks = conn.execute("SELECT count(*), count(DISTINCT article_id) FROM chunk").fetchone()
+    if chunks is not None:
+        print(f"chunks: {chunks[0]} for {chunks[1]} in-force articles")
     if last_run is None:
         print("last ingestion: never")
     else:
