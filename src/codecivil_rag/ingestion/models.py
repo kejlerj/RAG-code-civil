@@ -39,13 +39,6 @@ class ArticleVersion:
         return " > ".join(section.title for section in self.hierarchy)
 
     @property
-    def indexed_text(self) -> str:
-        header = f"Code civil, article {self.num}."
-        if self.hierarchy:
-            header += f" {self.breadcrumb}."
-        return f"{header}\n{self.text}"
-
-    @property
     def content_hash(self) -> str:
         content = "\x1f".join(
             [

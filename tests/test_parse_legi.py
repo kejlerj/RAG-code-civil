@@ -60,13 +60,6 @@ def test_links_are_extracted() -> None:
     assert any(link.link_type == "CREATION" for link in article.links)
 
 
-def test_indexed_text_starts_with_number_and_hierarchy() -> None:
-    article = parse_article(FIXTURES / "LEGIARTI000032041571.xml")
-
-    assert article.indexed_text.startswith("Code civil, article 1240. Livre III")
-    assert article.indexed_text.endswith("à le réparer.")
-
-
 def test_iter_articles_reads_the_whole_directory() -> None:
     articles = list(iter_articles(FIXTURES))
 
