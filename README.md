@@ -13,7 +13,7 @@ V1 uses no RAG framework or library (no LangChain, no LlamaIndex): retrieval (fu
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 · Foundations | Postgres schema, LEGI ingestion of the Code civil, tests, CI | In review |
-| 1 · Retrieval + evals | Question set, hybrid search, reranker, Recall@5 in CI | Planned |
+| 1 · Retrieval + evals | Question set, hybrid search, reranker, Recall@5 in CI | In progress: chunks and full-text search |
 | 2 · Reliable answers | Generation, verified citations, "I don't know" threshold, guardrails | Planned |
 | 3 · Public demo | Hosted demo, rate limiting, observability, cost per request | Planned |
 | 4 · Analysis agent | Flags articles that may be obsolete, redundant or contradictory, with human review | Planned |
@@ -36,6 +36,18 @@ LEGI dump (> 1 GB)  ──►  streamed extraction of the Code civil only  ─�
 4. Each run is recorded in `ingestion_run` with its status, counts and error, so a failed run is visible in `report`.
 
 On the server, ingestion runs by itself every Monday in a worker container next to Postgres, and catches up on start if the last successful run is older than six days. See [docs/deployment.md](docs/deployment.md).
+
+## Search
+
+Each in-force article becomes one chunk, the unit an answer cites. The rare articles over 400 words are split between paragraphs, never inside one, and every chunk starts with the article number and its place in the code (book > title > chapter), so a question about "la responsabilité" also finds articles whose chapter carries the word. Chunks are rebuilt only for articles whose content changed.
+
+`codecivil search "question"` returns the articles named in the question ("article 1240") first, then full-text matches:
+
+- Postgres full-text search with French stemming and accent folding, so "fidelite" finds "fidélité".
+- The words of the question are OR-ed: a question in plain language rarely contains every word of the article it is about.
+- The rank is normalised by the log of the chunk length, so long articles do not win on word count alone.
+
+Full-text search is the baseline that the evaluation set will measure; semantic search and reranking come next.
 
 ## Design decisions
 
@@ -61,7 +73,7 @@ make report           # article counts by status and data quality checks
 
 Credentials live only in `.env`, which is git-ignored. The values in `.env.example` are placeholders for local development; production credentials are generated on the server by Coolify, never committed. The throwaway credentials in [`ci.yml`](.github/workflows/ci.yml) only exist inside the temporary test database of each CI run.
 
-To try it without downloading the dump: `uv run codecivil load --dir tests/fixtures/legi`.
+To try it without downloading the dump: `uv run codecivil load --dir tests/fixtures/legi`, then `uv run codecivil search "réparer le dommage causé à autrui"`.
 
 ## Development
 
@@ -76,6 +88,8 @@ make test             # pytest; database tests need TEST_DATABASE_URL (a databas
 src/codecivil_rag/
 ├── ingestion/        # download.py, parse_legi.py, load.py, models.py
 ├── migrations/       # versioned SQL schema
+├── indexing.py       # articles → chunks
+├── retrieval.py      # search
 ├── db.py             # migration runner
 ├── config.py         # settings from environment variables
 └── cli.py            # `codecivil` command
