@@ -3,10 +3,12 @@
 ## Architecture
 
 - `src/codecivil_rag/ingestion/`: LEGI download, XML parsing, idempotent load into Postgres.
+- `src/codecivil_rag/indexing.py`: in-force article versions → chunks, the unit that search returns and answers cite.
+- `src/codecivil_rag/retrieval.py`: search over chunks.
 - `src/codecivil_rag/db.py`: plain SQL migrations from `src/codecivil_rag/migrations/` (shipped in the package), applied in file order and tracked in `schema_migration`.
 - `src/codecivil_rag/cli.py`: the `codecivil` command, the single entry point for scripts, CI and the server.
 - `docker-compose.server.yml` + `Dockerfile`: the server stack (Postgres and the ingestion worker); the weekly schedule is `deploy/crontab`.
-- Postgres is the only datastore: relational data, full-text search (`tsvector`, `french` config) and vectors (pgvector).
+- Postgres is the only datastore: relational data, full-text search (`tsvector`, `french_unaccent` config: French stemming plus accent folding) and vectors (pgvector).
 - The Code civil is identified by `LEGITEXT000006070721`. Every article version is kept, whatever its status; retrieval only reads versions in force.
 
 ## Design rules
